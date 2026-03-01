@@ -262,6 +262,46 @@ Opens a browser with a scrollable recipe list on the left (changed recipes are h
 
 ---
 
+## Makefile
+
+A `Makefile` is included for the web app preprocessing pipeline.
+
+**First-time setup:**
+```bash
+make all EXPORT=MyExport.paprikarecipes
+make serve
+```
+
+**Adding a new recipe:**
+
+Add the recipe in Paprika, export again, then:
+```bash
+make decode EXPORT=NewExport.paprikarecipes
+make enrich   # incremental — only the new recipe is sent to Ollama
+make db       # rebuilds with everything
+```
+
+**Rebuild the DB after editing `enriched.json` manually:**
+```bash
+make db
+```
+
+**All targets:**
+
+| Target | What it does |
+|---|---|
+| `make decode EXPORT=...` | Decode `.paprikarecipes` → `recipes.json` + `photos/` |
+| `make enrich` | Run Ollama enrichment (incremental, safe to interrupt) |
+| `make db` | Build `recipes.db` from `recipes.json` + `enriched.json` |
+| `make all EXPORT=...` | All three steps in order |
+| `make serve` | Start the web app (builds DB first if needed) |
+| `make slim` | Split into per-recipe YAML files (editing workflow) |
+| `make clean` | Remove `enriched.json` + `recipes.db` (keeps source files) |
+
+Override defaults with `DIR=my_recipes MODEL=mistral PORT=8080`.
+
+---
+
 ## Development
 
 ```bash
