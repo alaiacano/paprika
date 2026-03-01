@@ -4,6 +4,8 @@ Convert [Paprika Recipe Manager](https://www.paprikaapp.com/) exports to and fro
 
 ## TL;DR
 
+**Edit recipes and re-import into Paprika:**
+
 1. In Paprika, export your recipes ("Export All Recipes") — you get a `.paprikarecipes` file.
 
 2. Convert to editable YAML:
@@ -20,6 +22,22 @@ Convert [Paprika Recipe Manager](https://www.paprikaapp.com/) exports to and fro
    paprika-encode my_recipes updated.paprikarecipes
    # In Paprika: File → Import → updated.paprikarecipes
    ```
+
+**Browse recipes and plan your week (web app):**
+
+1. Decode your export (same as above), then enrich with metadata using a local [Ollama](https://ollama.com) model:
+   ```bash
+   ollama pull llama3.2
+   paprika-enrich my_recipes
+   ```
+   This runs once (or resumes if interrupted) and writes `my_recipes/enriched.json` with cuisine, course, flavor profile, and more for each recipe.
+
+2. Build the database and start the web app:
+   ```bash
+   paprika-build-db my_recipes
+   paprika-serve my_recipes
+   ```
+   Opens your browser at `http://localhost:5000`.
 
 ---
 
@@ -163,6 +181,84 @@ paprika-encode my_recipes updated.paprikarecipes
 ```
 
 The round-trip is lossless for all text fields and for all images. The only intentional difference between the original archive and the re-encoded one is that ZIP entry filenames use the recipe's `uid` (e.g. `A3F2….paprikarecipe`) instead of the recipe name — Paprika ignores entry names and reads the JSON content.
+
+---
+
+## paprika-slim / paprika-fatten
+
+Split `recipes.json` into one YAML file per recipe for easy editing, then merge back.
+
+```bash
+paprika-slim my_recipes      # → my_recipes/slim/*.yaml + slim/_metadata.json
+# edit slim/*.yaml files
+paprika-fatten my_recipes    # → rewrites my_recipes/recipes.json
+```
+
+Each `slim/*.yaml` contains only the editable fields: `name`, `description`, `ingredients`, `directions`, `notes`, `categories`, `servings`, `prep_time`, `cook_time`, `total_time`. Multi-line fields use YAML literal block scalars (`|`) so no escaping is needed.
+
+---
+
+## paprika-enrich
+
+Enriches every recipe with structured metadata (cuisine, course, meal types, flavor profile, effort, total time) using a local [Ollama](https://ollama.com) model.
+
+```
+paprika-enrich <decoded_dir> [--model llama3.2] [--url http://localhost:11434] [--concurrency 4]
+```
+
+**Requires Ollama running locally with a model pulled:**
+```bash
+ollama pull llama3.2
+paprika-enrich my_recipes
+```
+
+Writes `my_recipes/enriched.json`. Safe to interrupt and re-run — already-enriched recipes are skipped. Run `paprika-build-db` afterwards to load the new metadata into the database.
+
+---
+
+## paprika-build-db
+
+Builds a SQLite database from `recipes.json` and `enriched.json`.
+
+```bash
+paprika-build-db my_recipes             # writes my_recipes/recipes.db
+paprika-build-db my_recipes --db /path/to/custom.db
+```
+
+Safe to re-run after adding new recipes or after a fresh `paprika-enrich`.
+
+---
+
+## paprika-serve
+
+Starts a local web app for browsing recipes, planning your week, and logging meals.
+
+```
+paprika-serve <decoded_dir> [--port 5000] [--db <path>]
+```
+
+```bash
+paprika-serve my_recipes
+```
+
+Opens `http://localhost:5000` in your browser. Requires `recipes.db` built by `paprika-build-db`.
+
+**Features:**
+- **Browse** — filter by cuisine, course, meal type, effort, or name search
+- **Plan** — drag recipes onto a weekly grid; a suggestions sidebar scores recipes by ingredient overlap and flavor diversity
+- **History** — log what you actually cooked and when
+
+---
+
+## paprika-diff
+
+Side-by-side diff viewer for comparing two slim directories.
+
+```bash
+paprika-diff my_recipes/slim my_recipes/slim-edited
+```
+
+Opens a browser with a scrollable recipe list on the left (changed recipes are highlighted) and a field-level diff on the right.
 
 ---
 
