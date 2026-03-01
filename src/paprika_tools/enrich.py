@@ -1,11 +1,11 @@
 """
-paprika-enrich: Enrich recipes with structured metadata via Claude Haiku.
+paprika-enrich: Enrich recipes with structured metadata via a local Ollama model.
 
 Reads:  <decoded_dir>/recipes.json
 Writes: <decoded_dir>/enriched.json
 
 Run once (or re-run to fill gaps — already-enriched recipes are skipped).
-Requires ANTHROPIC_API_KEY in the environment.
+Requires Ollama running locally (https://ollama.com).
 
 Output schema per recipe:
   uid, meal_types, course, cuisine, key_ingredients, proteins,
@@ -19,7 +19,7 @@ import json
 import sys
 from pathlib import Path
 
-import anthropic
+import httpx
 
 SYSTEM = """You are a recipe metadata extractor. Given a recipe name, ingredients, and description,
 output ONLY a valid JSON object with exactly these fields:
@@ -48,7 +48,12 @@ output ONLY a valid JSON object with exactly these fields:
 Output ONLY the JSON object. No explanation, no markdown fences."""
 
 
-async def _enrich_one(client: anthropic.AsyncAnthropic, recipe: dict, sem: asyncio.Semaphore) -> dict | None:
+async def _enrich_one(
+    client: httpx.AsyncClient,
+    recipe: dict,
+    sem: asyncio.Semaphore,
+    model: str,
+) -> dict | None:
     async with sem:
         prompt = (
             f"Recipe: {recipe['name']}\n\n"
@@ -56,13 +61,21 @@ async def _enrich_one(client: anthropic.AsyncAnthropic, recipe: dict, sem: async
             f"Description: {(recipe.get('description') or '').strip()}"
         )
         try:
-            msg = await client.messages.create(
-                model="claude-haiku-4-5-20251001",
-                max_tokens=400,
-                system=SYSTEM,
-                messages=[{"role": "user", "content": prompt}],
+            resp = await client.post(
+                "/api/chat",
+                json={
+                    "model": model,
+                    "messages": [
+                        {"role": "system", "content": SYSTEM},
+                        {"role": "user", "content": prompt},
+                    ],
+                    "stream": False,
+                    "options": {"temperature": 0},
+                },
+                timeout=120.0,
             )
-            text = msg.content[0].text.strip()
+            resp.raise_for_status()
+            text = resp.json()["message"]["content"].strip()
             # Strip accidental markdown code fences
             if text.startswith("```"):
                 text = "\n".join(text.split("\n")[1:])
@@ -75,7 +88,13 @@ async def _enrich_one(client: anthropic.AsyncAnthropic, recipe: dict, sem: async
             return None
 
 
-async def _run(recipes_path: Path, enriched_path: Path, concurrency: int) -> None:
+async def _run(
+    recipes_path: Path,
+    enriched_path: Path,
+    concurrency: int,
+    model: str,
+    ollama_url: str,
+) -> None:
     recipes = json.loads(recipes_path.read_text(encoding="utf-8"))
 
     existing: dict[str, dict] = {}
@@ -85,31 +104,46 @@ async def _run(recipes_path: Path, enriched_path: Path, concurrency: int) -> Non
 
     todo = [r for r in recipes if r["uid"] not in existing]
     print(f"{len(existing)} already enriched, {len(todo)} to process")
+    print(f"Model: {model}  |  Ollama: {ollama_url}  |  Concurrency: {concurrency}")
     if not todo:
         print("Nothing to do.")
         return
 
-    client = anthropic.AsyncAnthropic()
-    sem = asyncio.Semaphore(concurrency)
     results = dict(existing)
     done = 0
     lock = asyncio.Lock()
 
-    async def process(recipe: dict) -> None:
-        nonlocal done
-        data = await _enrich_one(client, recipe, sem)
-        async with lock:
-            if data:
-                results[data["uid"]] = data
-            done += 1
-            if done % 20 == 0 or done == len(todo):
-                enriched_path.write_text(
-                    json.dumps(list(results.values()), indent=2, ensure_ascii=False),
-                    encoding="utf-8",
-                )
-                print(f"  {done}/{len(todo)} done  ({len(results)} total saved)")
+    async with httpx.AsyncClient(base_url=ollama_url) as client:
+        # Verify Ollama is reachable and model is available
+        try:
+            r = await client.get("/api/tags", timeout=5.0)
+            r.raise_for_status()
+            available = [m["name"] for m in r.json().get("models", [])]
+            # model names may include tag e.g. "llama3.2:latest"
+            if not any(m == model or m.startswith(model + ":") for m in available):
+                print(f"Warning: model '{model}' not found in Ollama. Available: {available}", file=sys.stderr)
+                print(f"Run: ollama pull {model}", file=sys.stderr)
+        except Exception as exc:
+            print(f"Error: cannot reach Ollama at {ollama_url}: {exc}", file=sys.stderr)
+            sys.exit(1)
 
-    await asyncio.gather(*[process(r) for r in todo])
+        sem = asyncio.Semaphore(concurrency)
+
+        async def process(recipe: dict) -> None:
+            nonlocal done
+            data = await _enrich_one(client, recipe, sem, model)
+            async with lock:
+                if data:
+                    results[data["uid"]] = data
+                done += 1
+                if done % 20 == 0 or done == len(todo):
+                    enriched_path.write_text(
+                        json.dumps(list(results.values()), indent=2, ensure_ascii=False),
+                        encoding="utf-8",
+                    )
+                    print(f"  {done}/{len(todo)} done  ({len(results)} total saved)")
+
+        await asyncio.gather(*[process(r) for r in todo])
 
     enriched_path.write_text(
         json.dumps(list(results.values()), indent=2, ensure_ascii=False),
@@ -123,14 +157,16 @@ def main() -> None:
         description="Enrich recipes with LLM-extracted metadata (meal type, cuisine, etc.)."
     )
     parser.add_argument("decoded_dir", help="Decoded recipe directory (contains recipes.json)")
-    parser.add_argument("--concurrency", type=int, default=15, help="Parallel API calls (default 15)")
+    parser.add_argument("--model", default="llama3.2", help="Ollama model name (default: llama3.2)")
+    parser.add_argument("--url", default="http://localhost:11434", help="Ollama base URL (default: http://localhost:11434)")
+    parser.add_argument("--concurrency", type=int, default=4, help="Parallel requests (default: 4)")
     args = parser.parse_args()
 
     decoded = Path(args.decoded_dir)
     if not (decoded / "recipes.json").exists():
         parser.error(f"recipes.json not found in {decoded}")
 
-    asyncio.run(_run(decoded / "recipes.json", decoded / "enriched.json", args.concurrency))
+    asyncio.run(_run(decoded / "recipes.json", decoded / "enriched.json", args.concurrency, args.model, args.url))
 
 
 if __name__ == "__main__":
