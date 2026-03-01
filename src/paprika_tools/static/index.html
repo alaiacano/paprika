@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paprika</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f7f3f0;color:#1d1d1d;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+
+/* ── Nav ── */
+#nav{background:#c1121f;color:#fff;display:flex;align-items:center;gap:0;flex-shrink:0;padding:0 16px}
+#nav .logo{font-size:20px;font-weight:700;letter-spacing:.03em;padding:12px 16px 12px 0;margin-right:8px;border-right:1px solid rgba(255,255,255,.25)}
+.nav-btn{background:none;border:none;color:rgba(255,255,255,.75);font-size:14px;font-weight:500;padding:13px 16px;cursor:pointer;border-bottom:3px solid transparent;transition:.15s}
+.nav-btn:hover{color:#fff}
+.nav-btn.active{color:#fff;border-bottom-color:#fff}
+
+/* ── Views ── */
+#app{flex:1;overflow:hidden;display:flex;flex-direction:column}
+.view{display:none;flex:1;overflow:hidden}
+.view.active{display:flex}
+
+/* ── Browse ── */
+#browse{flex-direction:row;overflow:hidden}
+#filters{width:220px;flex-shrink:0;background:#fff;border-right:1px solid #e8e0da;padding:16px;overflow-y:auto;display:flex;flex-direction:column;gap:14px}
+#filters h3{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#999;margin-bottom:-6px}
+.filter-group{display:flex;flex-direction:column;gap:6px}
+.filter-group label{font-size:13px;display:flex;align-items:center;gap:6px;cursor:pointer;color:#444}
+.filter-group input[type=checkbox]{accent-color:#c1121f;width:14px;height:14px}
+select,input[type=text]{width:100%;padding:7px 10px;border:1px solid #ddd;border-radius:6px;font-size:13px;outline:none;background:#fff}
+select:focus,input[type=text]:focus{border-color:#c1121f}
+#recipe-count{font-size:12px;color:#999;text-align:right}
+
+#grid-wrap{flex:1;overflow-y:auto;padding:20px}
+#recipe-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px}
+.recipe-card{background:#fff;border-radius:10px;overflow:hidden;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.08);transition:.15s;border:2px solid transparent}
+.recipe-card:hover{box-shadow:0 4px 12px rgba(0,0,0,.12);transform:translateY(-1px)}
+.recipe-card.selected{border-color:#c1121f}
+.card-photo{width:100%;aspect-ratio:4/3;object-fit:cover;background:#f0ebe7;display:block}
+.card-photo-placeholder{width:100%;aspect-ratio:4/3;background:linear-gradient(135deg,#f0ebe7,#e8e0da);display:flex;align-items:center;justify-content:center;font-size:32px}
+.card-body{padding:10px}
+.card-name{font-size:14px;font-weight:600;line-height:1.3;margin-bottom:6px}
+.card-meta{display:flex;flex-wrap:wrap;gap:4px}
+.badge{display:inline-block;padding:2px 7px;border-radius:10px;font-size:11px;font-weight:500}
+.badge-cuisine{background:#fef3c7;color:#92400e}
+.badge-course{background:#e0f2fe;color:#075985}
+.badge-effort-easy{background:#dcfce7;color:#166534}
+.badge-effort-medium{background:#fef9c3;color:#854d0e}
+.badge-effort-hard{background:#fee2e2;color:#991b1b}
+.badge-meal{background:#f3e8ff;color:#6b21a8}
+.empty-state{text-align:center;color:#aaa;padding:60px 20px;font-size:15px;grid-column:1/-1}
+
+/* ── Planner ── */
+#plan{flex-direction:column;overflow:hidden}
+#plan-toolbar{display:flex;align-items:center;gap:12px;padding:12px 20px;background:#fff;border-bottom:1px solid #e8e0da;flex-shrink:0}
+#plan-toolbar h2{font-size:15px;font-weight:600}
+.icon-btn{background:none;border:1px solid #ddd;border-radius:6px;padding:5px 10px;cursor:pointer;font-size:14px;color:#555}
+.icon-btn:hover{background:#f5f5f5}
+#plan-body{flex:1;display:flex;overflow:hidden}
+#week-grid-wrap{flex:1;overflow:auto;padding:16px}
+#week-grid{display:grid;grid-template-columns:80px repeat(7,1fr);border:1px solid #e8e0da;border-radius:8px;overflow:hidden;background:#fff;min-width:700px}
+.wg-header{background:#f7f3f0;font-size:12px;font-weight:600;padding:8px 6px;text-align:center;border-bottom:1px solid #e8e0da;border-right:1px solid #e8e0da;color:#666}
+.wg-header:last-child{border-right:none}
+.wg-row-label{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:#999;padding:10px 6px;display:flex;align-items:center;justify-content:center;border-right:1px solid #e8e0da;border-bottom:1px solid #e8e0da;background:#fafafa}
+.wg-row-label:last-of-type{border-bottom:none}
+.wg-cell{border-right:1px solid #e8e0da;border-bottom:1px solid #e8e0da;padding:6px;min-height:72px;display:flex;flex-direction:column;gap:4px}
+.wg-cell:last-child{border-right:none}
+.wg-cell.last-row{border-bottom:none}
+.cell-recipe{background:#fff8f0;border:1px solid #f4d4a0;border-radius:6px;padding:5px 7px;font-size:11px;font-weight:500;line-height:1.3;cursor:pointer;display:flex;justify-content:space-between;align-items:flex-start;gap:4px;color:#7c3305}
+.cell-recipe:hover{background:#fff0e0}
+.cell-recipe .rm-btn{background:none;border:none;color:#bbb;cursor:pointer;font-size:13px;line-height:1;flex-shrink:0;padding:0}
+.cell-recipe .rm-btn:hover{color:#c1121f}
+.cell-add{background:none;border:1px dashed #ddd;border-radius:6px;padding:4px;font-size:18px;color:#ccc;cursor:pointer;text-align:center;width:100%}
+.cell-add:hover{border-color:#c1121f;color:#c1121f;background:#fff8f7}
+
+#suggest-panel{width:280px;flex-shrink:0;border-left:1px solid #e8e0da;background:#fff;display:flex;flex-direction:column;overflow:hidden}
+#suggest-panel h3{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#999;padding:14px 14px 8px}
+#suggest-list{overflow-y:auto;flex:1;padding:0 10px 10px}
+.suggest-card{display:flex;gap:8px;padding:8px;border-radius:8px;cursor:pointer;align-items:center;border:1px solid transparent;margin-bottom:6px}
+.suggest-card:hover{background:#fff8f7;border-color:#f4d4a0}
+.suggest-thumb{width:44px;height:44px;border-radius:6px;object-fit:cover;background:#f0ebe7;flex-shrink:0}
+.suggest-info{flex:1;min-width:0}
+.suggest-name{font-size:13px;font-weight:500;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.suggest-detail{font-size:11px;color:#999;margin-top:2px}
+.suggest-shared{font-size:10px;color:#c1121f;margin-top:2px}
+.suggest-placeholder{text-align:center;color:#ccc;font-size:13px;padding:30px 14px}
+
+/* ── History ── */
+#history{flex-direction:column;overflow:hidden}
+#history-form{display:flex;gap:10px;align-items:flex-end;padding:14px 20px;background:#fff;border-bottom:1px solid #e8e0da;flex-wrap:wrap;flex-shrink:0}
+#history-form label{font-size:12px;color:#666;display:flex;flex-direction:column;gap:4px}
+#history-form input,#history-form select{padding:7px 10px;border:1px solid #ddd;border-radius:6px;font-size:13px;outline:none}
+#history-form input:focus,#history-form select:focus{border-color:#c1121f}
+#recipe-search-wrap{position:relative;flex:1;min-width:180px}
+#recipe-search{width:100%}
+#recipe-dropdown{position:absolute;top:100%;left:0;right:0;background:#fff;border:1px solid #ddd;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.1);z-index:100;max-height:200px;overflow-y:auto;display:none}
+.dropdown-item{padding:8px 12px;font-size:13px;cursor:pointer;border-bottom:1px solid #f5f5f5}
+.dropdown-item:hover{background:#f9f9f9}
+.btn-primary{background:#c1121f;color:#fff;border:none;border-radius:6px;padding:8px 16px;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap}
+.btn-primary:hover{background:#a50f1a}
+#log-table-wrap{flex:1;overflow-y:auto;padding:16px 20px}
+#log-table{width:100%;border-collapse:collapse;font-size:13px}
+#log-table th{text-align:left;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#999;padding:8px 10px;border-bottom:2px solid #e8e0da}
+#log-table td{padding:10px 10px;border-bottom:1px solid #f0f0f0;vertical-align:top}
+#log-table tr:hover td{background:#fafafa}
+.log-del{background:none;border:none;color:#ddd;cursor:pointer;font-size:16px}
+.log-del:hover{color:#c1121f}
+
+/* ── Recipe Detail Modal ── */
+#modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:200;display:none;align-items:center;justify-content:center;padding:20px}
+#modal-overlay.open{display:flex}
+#modal{background:#fff;border-radius:12px;max-width:700px;width:100%;max-height:90vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+#modal-photo{width:100%;height:220px;object-fit:cover;display:block;background:#f0ebe7}
+#modal-body{overflow-y:auto;padding:20px 24px;flex:1}
+#modal-title{font-size:22px;font-weight:700;margin-bottom:6px}
+#modal-badges{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+#modal-key-ings{font-size:13px;color:#666;margin-bottom:16px}
+#modal-key-ings strong{color:#333}
+#modal-section{margin-bottom:18px}
+#modal-section h4{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#999;margin-bottom:8px}
+#modal-section pre{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.65;color:#333}
+#modal-close-row{padding:12px 24px;border-top:1px solid #f0f0f0;display:flex;justify-content:flex-end;gap:8px;flex-shrink:0}
+.btn-secondary{background:#f5f5f5;border:none;border-radius:6px;padding:8px 16px;font-size:13px;font-weight:500;cursor:pointer;color:#444}
+.btn-secondary:hover{background:#eee}
+
+/* ── Recipe Picker Modal ── */
+#picker-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:300;display:none;align-items:center;justify-content:center;padding:20px}
+#picker-overlay.open{display:flex}
+#picker{background:#fff;border-radius:12px;width:560px;max-height:80vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+#picker-header{padding:14px 18px;border-bottom:1px solid #eee;display:flex;gap:10px;align-items:center}
+#picker-header h3{font-size:15px;font-weight:600;flex:1}
+#picker-search{flex:2;padding:7px 10px;border:1px solid #ddd;border-radius:6px;font-size:13px;outline:none}
+#picker-search:focus{border-color:#c1121f}
+#picker-close{background:none;border:none;font-size:20px;color:#999;cursor:pointer;padding:0 4px}
+#picker-grid{overflow-y:auto;padding:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:10px}
+</style>
+</head>
+<body>
+
+<div id="nav">
+  <div class="logo">🌶 Paprika</div>
+  <button class="nav-btn active" onclick="showView('browse')">Browse</button>
+  <button class="nav-btn" onclick="showView('plan')">Plan</button>
+  <button class="nav-btn" onclick="showView('history')">History</button>
+</div>
+
+<div id="app">
+
+<!-- ── Browse ─────────────────────────────────────────────────── -->
+<div id="browse" class="view active">
+  <div id="filters">
+    <h3>Search</h3>
+    <input type="text" id="q" placeholder="Recipe name…" oninput="loadBrowse()">
+
+    <h3>Meal Type</h3>
+    <div class="filter-group" id="meal-type-filters"></div>
+
+    <h3>Cuisine</h3>
+    <select id="cuisine-filter" onchange="loadBrowse()"><option value="">All cuisines</option></select>
+
+    <h3>Course</h3>
+    <select id="course-filter" onchange="loadBrowse()"><option value="">All courses</option></select>
+
+    <h3>Effort</h3>
+    <div class="filter-group">
+      <label><input type="checkbox" value="easy"   onchange="loadBrowse()"> Easy</label>
+      <label><input type="checkbox" value="medium" onchange="loadBrowse()"> Medium</label>
+      <label><input type="checkbox" value="hard"   onchange="loadBrowse()"> Hard</label>
+    </div>
+
+    <div id="recipe-count"></div>
+  </div>
+
+  <div id="grid-wrap">
+    <div id="recipe-grid"></div>
+  </div>
+</div>
+
+<!-- ── Plan ───────────────────────────────────────────────────── -->
+<div id="plan" class="view">
+  <div id="plan-toolbar">
+    <button class="icon-btn" onclick="shiftWeek(-1)">◀</button>
+    <h2 id="week-label"></h2>
+    <button class="icon-btn" onclick="shiftWeek(1)">▶</button>
+    <button class="icon-btn" onclick="goToday()">Today</button>
+    <span style="flex:1"></span>
+    <span style="font-size:12px;color:#999" id="plan-hint">Click + to add a recipe</span>
+  </div>
+  <div id="plan-body">
+    <div id="week-grid-wrap"><div id="week-grid"></div></div>
+    <div id="suggest-panel">
+      <h3>Suggestions</h3>
+      <div id="suggest-list"><p class="suggest-placeholder">Add a recipe to your plan to see suggestions.</p></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── History ────────────────────────────────────────────────── -->
+<div id="history" class="view">
+  <div id="history-form">
+    <label>Date <input type="date" id="log-date"></label>
+    <label>Meal
+      <select id="log-meal">
+        <option>breakfast</option><option>lunch</option>
+        <option selected>dinner</option><option>snack</option>
+      </select>
+    </label>
+    <label style="flex:1;min-width:180px">Recipe
+      <div id="recipe-search-wrap">
+        <input type="text" id="recipe-search" placeholder="Search recipes…" autocomplete="off" oninput="searchRecipeDropdown()">
+        <div id="recipe-dropdown"></div>
+      </div>
+    </label>
+    <label>Notes <input type="text" id="log-notes" placeholder="Optional…" style="min-width:120px"></label>
+    <button class="btn-primary" onclick="addLog()">Log meal</button>
+  </div>
+  <div id="log-table-wrap">
+    <table id="log-table">
+      <thead><tr><th>Date</th><th>Meal</th><th>Recipe</th><th>Notes</th><th></th></tr></thead>
+      <tbody id="log-body"></tbody>
+    </table>
+  </div>
+</div>
+
+</div><!-- #app -->
+
+<!-- ── Recipe Detail Modal ─────────────────────────────────────── -->
+<div id="modal-overlay" onclick="closeModal(event)">
+  <div id="modal">
+    <img id="modal-photo" src="" alt="">
+    <div id="modal-body">
+      <div id="modal-title"></div>
+      <div id="modal-badges"></div>
+      <div id="modal-key-ings"></div>
+      <div id="modal-ingredients" class="modal-section"></div>
+      <div id="modal-directions" class="modal-section"></div>
+      <div id="modal-notes-sec" class="modal-section"></div>
+    </div>
+    <div id="modal-close-row">
+      <button class="btn-secondary" onclick="closeModal()">Close</button>
+      <button class="btn-primary" id="modal-add-plan-btn">Add to plan…</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Recipe Picker Modal ─────────────────────────────────────── -->
+<div id="picker-overlay" onclick="closePicker(event)">
+  <div id="picker">
+    <div id="picker-header">
+      <h3>Pick a recipe</h3>
+      <input type="text" id="picker-search" placeholder="Search…" oninput="renderPicker()" autocomplete="off">
+      <button id="picker-close" onclick="closePicker()">✕</button>
+    </div>
+    <div id="picker-grid"></div>
+  </div>
+</div>
+
+<script>
+// ── State ────────────────────────────────────────────────────────────────────
+let allRecipes = [];
+let meta = { cuisines: [], courses: [], meal_types: [], efforts: [] };
+let currentView = 'browse';
+let weekStart = mondayOf(new Date());
+let planData = {};           // {`${day}-${mealType}`: {uid,name,...}}
+let pickerTarget = null;     // {day, mealType}
+let selectedLogUid = null;
+let logRecipes = [];         // for dropdown search
+let currentModalUid = null;
+
+const DAYS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const MEALS = ['breakfast','lunch','dinner'];
+
+// ── Utilities ────────────────────────────────────────────────────────────────
+function esc(s){ return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }
+function fmt(s){ return String(s??'') }
+
+function mondayOf(d) {
+  const day = d.getDay(); // 0=Sun
+  const diff = (day === 0 ? -6 : 1 - day);
+  const m = new Date(d);
+  m.setDate(d.getDate() + diff);
+  return m.toISOString().split('T')[0];
+}
+
+function addDays(iso, n) {
+  const d = new Date(iso + 'T12:00:00');
+  d.setDate(d.getDate() + n);
+  return d.toISOString().split('T')[0];
+}
+
+function fmtWeekLabel(iso) {
+  const end = addDays(iso, 6);
+  const a = new Date(iso+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'});
+  const b = new Date(end+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+  return `${a} – ${b}`;
+}
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(`${r.status} ${path}`);
+  return r.json();
+}
+
+function thumbUrl(photo) {
+  if (!photo) return null;
+  return `/photos/${photo}`;
+}
+
+function cardPhoto(photo, size=200) {
+  const url = thumbUrl(photo);
+  if (url) return `<img class="card-photo" src="${url}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
+    <div class="card-photo-placeholder" style="display:none">🍽️</div>`;
+  return `<div class="card-photo-placeholder">🍽️</div>`;
+}
+
+// ── Navigation ───────────────────────────────────────────────────────────────
+function showView(v) {
+  document.querySelectorAll('.view').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(el => el.classList.remove('active'));
+  document.getElementById(v).classList.add('active');
+  document.querySelectorAll('.nav-btn')[['browse','plan','history'].indexOf(v)].classList.add('active');
+  currentView = v;
+  if (v === 'plan') renderPlan();
+  if (v === 'history') loadHistory();
+}
+
+// ── Init ─────────────────────────────────────────────────────────────────────
+async function init() {
+  [meta, allRecipes] = await Promise.all([api('/api/meta'), api('/api/recipes')]);
+  logRecipes = allRecipes;
+
+  // Meal type checkboxes
+  const mtDiv = document.getElementById('meal-type-filters');
+  mtDiv.innerHTML = meta.meal_types.map(t =>
+    `<label><input type="checkbox" value="${t}" onchange="loadBrowse()"> ${t.charAt(0).toUpperCase()+t.slice(1)}</label>`
+  ).join('');
+
+  // Cuisine & course selects
+  const cuis = document.getElementById('cuisine-filter');
+  meta.cuisines.forEach(c => cuis.innerHTML += `<option value="${esc(c)}">${esc(c)}</option>`);
+  const crs = document.getElementById('course-filter');
+  meta.courses.forEach(c => crs.innerHTML += `<option value="${esc(c)}">${esc(c)}</option>`);
+
+  // Default log date to today
+  document.getElementById('log-date').value = new Date().toISOString().split('T')[0];
+
+  renderBrowse(allRecipes);
+  renderPlan();
+}
+
+// ── Browse ───────────────────────────────────────────────────────────────────
+async function loadBrowse() {
+  const params = new URLSearchParams();
+  const q = document.getElementById('q').value.trim();
+  if (q) params.set('q', q);
+  const cuisine = document.getElementById('cuisine-filter').value;
+  if (cuisine) params.set('cuisine', cuisine);
+  const course = document.getElementById('course-filter').value;
+  if (course) params.set('course', course);
+  document.querySelectorAll('#meal-type-filters input:checked').forEach(cb => params.append('meal_type', cb.value));
+  const efforts = [...document.querySelectorAll('#filters input[value=easy],#filters input[value=medium],#filters input[value=hard]')]
+    .filter(c => c.checked).map(c => c.value);
+  if (efforts.length === 1) params.set('effort', efforts[0]);
+
+  const recipes = await api('/api/recipes?' + params);
+  renderBrowse(recipes);
+}
+
+function renderBrowse(recipes) {
+  document.getElementById('recipe-count').textContent = `${recipes.length} recipes`;
+  const grid = document.getElementById('recipe-grid');
+  if (!recipes.length) {
+    grid.innerHTML = '<div class="empty-state">No recipes match your filters.</div>';
+    return;
+  }
+  grid.innerHTML = recipes.map(r => `
+    <div class="recipe-card" onclick="openModal('${esc(r.uid)}')">
+      ${cardPhoto(r.photo)}
+      <div class="card-body">
+        <div class="card-name">${esc(r.name)}</div>
+        <div class="card-meta">
+          ${r.cuisine ? `<span class="badge badge-cuisine">${esc(r.cuisine)}</span>` : ''}
+          ${r.course  ? `<span class="badge badge-course">${esc(r.course)}</span>` : ''}
+          ${r.effort  ? `<span class="badge badge-effort-${r.effort}">${esc(r.effort)}</span>` : ''}
+          ${(r.meal_types||[]).map(m=>`<span class="badge badge-meal">${esc(m)}</span>`).join('')}
+        </div>
+      </div>
+    </div>`).join('');
+}
+
+// ── Recipe Modal ─────────────────────────────────────────────────────────────
+async function openModal(uid) {
+  currentModalUid = uid;
+  const r = await api(`/api/recipes/${uid}`);
+  const photo = thumbUrl(r.photo);
+  const img = document.getElementById('modal-photo');
+  if (photo) { img.src = photo; img.style.display = 'block'; }
+  else img.style.display = 'none';
+
+  document.getElementById('modal-title').textContent = r.name;
+  document.getElementById('modal-badges').innerHTML = [
+    r.cuisine ? `<span class="badge badge-cuisine">${esc(r.cuisine)}</span>` : '',
+    r.course  ? `<span class="badge badge-course">${esc(r.course)}</span>`  : '',
+    r.effort  ? `<span class="badge badge-effort-${r.effort}">${esc(r.effort)}</span>` : '',
+    r.total_time_min ? `<span class="badge" style="background:#f3f4f6;color:#374151">⏱ ${r.total_time_min} min</span>` : '',
+    r.servings ? `<span class="badge" style="background:#f3f4f6;color:#374151">🍽 ${esc(r.servings)}</span>` : '',
+    ...(r.meal_types||[]).map(m => `<span class="badge badge-meal">${esc(m)}</span>`),
+  ].join('');
+
+  document.getElementById('modal-key-ings').innerHTML = r.key_ingredients?.length
+    ? `<strong>Key ingredients:</strong> ${r.key_ingredients.map(esc).join(', ')}` : '';
+
+  function section(id, label, text) {
+    const el = document.getElementById(id);
+    el.innerHTML = text ? `<h4>${label}</h4><pre>${esc(text)}</pre>` : '';
+  }
+  section('modal-ingredients', 'Ingredients', r.ingredients);
+  section('modal-directions', 'Directions', r.directions);
+  section('modal-notes-sec', 'Notes', r.notes);
+
+  document.getElementById('modal-add-plan-btn').onclick = () => { closeModal(); openPicker(null, null, uid); };
+  document.getElementById('modal-overlay').classList.add('open');
+}
+
+function closeModal(e) {
+  if (e && e.target !== document.getElementById('modal-overlay')) return;
+  document.getElementById('modal-overlay').classList.remove('open');
+}
+
+// ── Plan ─────────────────────────────────────────────────────────────────────
+function shiftWeek(n) { weekStart = addDays(weekStart, n * 7); renderPlan(); }
+function goToday()    { weekStart = mondayOf(new Date()); renderPlan(); }
+
+async function renderPlan() {
+  document.getElementById('week-label').textContent = fmtWeekLabel(weekStart);
+  const entries = await api(`/api/plan/${weekStart}`);
+  planData = {};
+  entries.forEach(e => { planData[`${e.day}-${e.meal_type}`] = e; });
+  renderWeekGrid();
+  loadSuggestions();
+}
+
+function renderWeekGrid() {
+  const grid = document.getElementById('week-grid');
+  // Header row
+  let html = '<div class="wg-header"></div>';
+  DAYS.forEach(d => html += `<div class="wg-header">${d}</div>`);
+
+  MEALS.forEach((meal, mi) => {
+    html += `<div class="wg-row-label" style="${mi===2?'border-bottom:none':''}">${meal}</div>`;
+    DAYS.forEach((_, di) => {
+      const key = `${di}-${meal}`;
+      const entry = planData[key];
+      const isLast = mi === MEALS.length - 1;
+      html += `<div class="wg-cell${isLast?' last-row':''}" data-day="${di}" data-meal="${meal}">`;
+      if (entry) {
+        html += `<div class="cell-recipe" onclick="openModal('${esc(entry.uid)}')">
+          <span>${esc(entry.name)}</span>
+          <button class="rm-btn" onclick="event.stopPropagation();removePlan(${di},'${meal}')" title="Remove">✕</button>
+        </div>`;
+      }
+      html += `<button class="cell-add" onclick="openPicker(${di},'${esc(meal)}')" title="Add recipe">+</button>`;
+      html += '</div>';
+    });
+  });
+  grid.innerHTML = html;
+}
+
+async function removePlan(day, meal) {
+  await api(`/api/plan/${weekStart}/${day}/${meal}`, { method: 'DELETE' });
+  delete planData[`${day}-${meal}`];
+  renderWeekGrid();
+  loadSuggestions();
+}
+
+async function setPlan(day, meal, uid) {
+  await api(`/api/plan/${weekStart}/${day}/${meal}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uid }),
+  });
+  const entry = allRecipes.find(r => r.uid === uid) || { uid, name: '...' };
+  planData[`${day}-${meal}`] = { ...entry, day, meal_type: meal };
+  renderWeekGrid();
+  loadSuggestions();
+}
+
+async function loadSuggestions() {
+  const uids = Object.values(planData).map(e => e.uid).filter(Boolean);
+  const panel = document.getElementById('suggest-list');
+  if (!uids.length) {
+    panel.innerHTML = '<p class="suggest-placeholder">Add a recipe to your plan to see suggestions.</p>';
+    return;
+  }
+  const sugg = await api(`/api/suggest?planned=${uids.join(',')}&limit=12`);
+  if (!sugg.length) { panel.innerHTML = '<p class="suggest-placeholder">No suggestions available.</p>'; return; }
+  panel.innerHTML = sugg.map(s => {
+    const thumb = thumbUrl(s.photo);
+    const thumbHtml = thumb
+      ? `<img class="suggest-thumb" src="${thumb}" onerror="this.src='';" alt="">`
+      : `<div class="suggest-thumb" style="background:#f0ebe7;display:flex;align-items:center;justify-content:center;font-size:20px">🍽️</div>`;
+    const shared = s.shared_ingredients?.length
+      ? `<div class="suggest-shared">Shares: ${s.shared_ingredients.map(esc).join(', ')}</div>` : '';
+    return `<div class="suggest-card" onclick="openModal('${esc(s.uid)}')">
+      ${thumbHtml}
+      <div class="suggest-info">
+        <div class="suggest-name">${esc(s.name)}</div>
+        <div class="suggest-detail">${esc(s.cuisine||'')} ${s.course?'· '+esc(s.course):''}</div>
+        ${shared}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── Picker ───────────────────────────────────────────────────────────────────
+let pickerPreselect = null; // uid to add straight to plan after picker closes
+
+function openPicker(day, meal, preselect) {
+  pickerTarget = (day !== null && meal !== null) ? { day, meal } : null;
+  pickerPreselect = preselect || null;
+  document.getElementById('picker-search').value = '';
+  document.getElementById('picker-overlay').classList.add('open');
+  renderPicker();
+}
+
+function closePicker(e) {
+  if (e && e.target !== document.getElementById('picker-overlay')) return;
+  document.getElementById('picker-overlay').classList.remove('open');
+  pickerTarget = null;
+  pickerPreselect = null;
+}
+
+function renderPicker() {
+  const q = document.getElementById('picker-search').value.toLowerCase();
+  const filtered = allRecipes.filter(r => !q || r.name.toLowerCase().includes(q));
+  document.getElementById('picker-grid').innerHTML = filtered.slice(0, 60).map(r => `
+    <div class="recipe-card" onclick="pickRecipe('${esc(r.uid)}')">
+      ${cardPhoto(r.photo)}
+      <div class="card-body">
+        <div class="card-name" style="font-size:12px">${esc(r.name)}</div>
+        <div class="card-meta">
+          ${r.cuisine ? `<span class="badge badge-cuisine">${esc(r.cuisine)}</span>` : ''}
+          ${r.course  ? `<span class="badge badge-course">${esc(r.course)}</span>`  : ''}
+        </div>
+      </div>
+    </div>`).join('') || '<div class="empty-state">No recipes found.</div>';
+}
+
+async function pickRecipe(uid) {
+  if (pickerTarget) {
+    await setPlan(pickerTarget.day, pickerTarget.meal, uid);
+  } else if (pickerPreselect !== null) {
+    // "Add to plan" from detail modal — user is picking which slot
+    // Just close and let them choose a slot; add as unpositioned
+    // For simplicity: ask which meal to add to by re-opening with day selection
+  }
+  closePicker();
+}
+
+// ── History ───────────────────────────────────────────────────────────────────
+async function loadHistory() {
+  const entries = await api('/api/log?limit=200');
+  const body = document.getElementById('log-body');
+  body.innerHTML = entries.map(e => `
+    <tr>
+      <td>${esc(e.date)}</td>
+      <td><span class="badge badge-meal">${esc(e.meal_type)}</span></td>
+      <td style="cursor:pointer;color:#c1121f" onclick="openModal('${esc(e.uid)}')">${esc(e.name)}</td>
+      <td style="color:#666">${esc(e.notes||'')}</td>
+      <td><button class="log-del" onclick="deleteLog(${e.id})" title="Remove">✕</button></td>
+    </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:#aaa;padding:30px">No meals logged yet.</td></tr>';
+}
+
+async function addLog() {
+  if (!selectedLogUid) { alert('Please select a recipe.'); return; }
+  const entry = {
+    date: document.getElementById('log-date').value,
+    meal_type: document.getElementById('log-meal').value,
+    uid: selectedLogUid,
+    notes: document.getElementById('log-notes').value.trim(),
+  };
+  await api('/api/log', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(entry) });
+  document.getElementById('recipe-search').value = '';
+  document.getElementById('log-notes').value = '';
+  selectedLogUid = null;
+  loadHistory();
+}
+
+async function deleteLog(id) {
+  await api(`/api/log/${id}`, { method: 'DELETE' });
+  loadHistory();
+}
+
+function searchRecipeDropdown() {
+  const q = document.getElementById('recipe-search').value.toLowerCase();
+  const dd = document.getElementById('recipe-dropdown');
+  if (!q) { dd.style.display = 'none'; return; }
+  const matches = logRecipes.filter(r => r.name.toLowerCase().includes(q)).slice(0, 8);
+  if (!matches.length) { dd.style.display = 'none'; return; }
+  dd.innerHTML = matches.map(r =>
+    `<div class="dropdown-item" onclick="selectLogRecipe('${esc(r.uid)}','${esc(r.name.replace(/'/g,"\\'"))}')">
+      ${esc(r.name)}${r.cuisine ? ` <span style="color:#999;font-size:11px">· ${esc(r.cuisine)}</span>` : ''}
+    </div>`
+  ).join('');
+  dd.style.display = 'block';
+}
+
+function selectLogRecipe(uid, name) {
+  selectedLogUid = uid;
+  document.getElementById('recipe-search').value = name;
+  document.getElementById('recipe-dropdown').style.display = 'none';
+}
+
+document.addEventListener('click', e => {
+  if (!document.getElementById('recipe-search-wrap').contains(e.target))
+    document.getElementById('recipe-dropdown').style.display = 'none';
+});
+
+// ── Boot ─────────────────────────────────────────────────────────────────────
+init();
+</script>
+</body>
+</html>
