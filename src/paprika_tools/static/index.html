@@ -144,6 +144,18 @@ select:focus,input[type=text]:focus{border-color:#c1121f}
 #shop-footer{padding:10px 20px;border-top:1px solid #eee;display:flex;justify-content:flex-end;gap:8px;flex-shrink:0}
 #shop-copy-btn.copied{background:#166534;color:#fff}
 
+/* ── Slot Picker Modal ── */
+#slot-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:400;display:none;align-items:center;justify-content:center;padding:20px}
+#slot-overlay.open{display:flex}
+#slot-modal{background:#fff;border-radius:12px;width:340px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+#slot-modal h3{font-size:15px;font-weight:600;padding:16px 20px 4px;line-height:1.3}
+#slot-recipe-name{font-size:13px;color:#666;padding:0 20px 14px;border-bottom:1px solid #eee}
+#slot-body{padding:16px 20px;display:flex;flex-direction:column;gap:12px}
+#slot-body label{font-size:12px;color:#666;display:flex;flex-direction:column;gap:5px}
+#slot-body select{padding:8px 10px;border:1px solid #ddd;border-radius:6px;font-size:14px;outline:none}
+#slot-body select:focus{border-color:#c1121f}
+#slot-footer{padding:12px 20px;border-top:1px solid #eee;display:flex;justify-content:flex-end;gap:8px}
+
 /* ── Recipe Picker Modal ── */
 #picker-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:300;display:none;align-items:center;justify-content:center;padding:20px}
 #picker-overlay.open{display:flex}
@@ -268,6 +280,24 @@ select:focus,input[type=text]:focus{border-color:#c1121f}
   </div>
 </div>
 
+<!-- ── Slot Picker Modal ───────────────────────────────────────── -->
+<div id="slot-overlay" onclick="closeSlotModal(event)">
+  <div id="slot-modal">
+    <h3>Add to plan</h3>
+    <div id="slot-recipe-name"></div>
+    <div id="slot-body">
+      <label>Available slot
+        <select id="slot-slot"></select>
+      </label>
+      <p id="slot-none" style="display:none;font-size:13px;color:#999">All slots this week are already filled.</p>
+    </div>
+    <div id="slot-footer">
+      <button class="btn-secondary" onclick="closeSlotModal()">Cancel</button>
+      <button class="btn-primary" onclick="confirmSlot()">Add to plan</button>
+    </div>
+  </div>
+</div>
+
 <!-- ── Shopping List Modal ─────────────────────────────────────── -->
 <div id="shop-overlay" onclick="closeShopModal(event)">
   <div id="shop-modal">
@@ -302,7 +332,7 @@ let meta = { cuisines: [], courses: [], meal_types: [], efforts: [] };
 let currentView = 'browse';
 let weekStart = mondayOf(new Date());
 let planData = {};           // {`${day}-${mealType}`: {uid,name,...}}
-let pickerTarget = null;     // {day, mealType}
+let pickerTarget = null;     // {day, meal} — set when opening picker from a grid cell
 let selectedLogUid = null;
 let logRecipes = [];         // for dropdown search
 let currentModalUid = null;
@@ -496,7 +526,7 @@ async function openModal(uid) {
   section('modal-directions', 'Directions', r.directions);
   section('modal-notes-sec', 'Notes', r.notes);
 
-  document.getElementById('modal-add-plan-btn').onclick = () => { closeModal(); openPicker(null, null, uid); };
+  document.getElementById('modal-add-plan-btn').onclick = () => { closeModal(); openSlotModal(uid, r.name); };
   document.getElementById('modal-overlay').classList.add('open');
 }
 
@@ -590,12 +620,52 @@ async function loadSuggestions() {
   }).join('');
 }
 
-// ── Picker ───────────────────────────────────────────────────────────────────
-let pickerPreselect = null; // uid to add straight to plan after picker closes
+// ── Slot Picker (add a known recipe to a chosen day/meal) ─────────────────────
+let _slotUid = null;
 
-function openPicker(day, meal, preselect) {
-  pickerTarget = (day !== null && meal !== null) ? { day, meal } : null;
-  pickerPreselect = preselect || null;
+function openSlotModal(uid, name) {
+  _slotUid = uid;
+  document.getElementById('slot-recipe-name').textContent = name;
+
+  const DAY_NAMES = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+  const MEAL_NAMES = ['breakfast','lunch','dinner'];
+  const sel = document.getElementById('slot-slot');
+  sel.innerHTML = '';
+  let count = 0;
+  DAY_NAMES.forEach((dayName, di) => {
+    MEAL_NAMES.forEach(meal => {
+      if (!planData[`${di}-${meal}`]) {
+        const opt = document.createElement('option');
+        opt.value = `${di}-${meal}`;
+        opt.textContent = `${dayName} · ${meal.charAt(0).toUpperCase() + meal.slice(1)}`;
+        sel.appendChild(opt);
+        count++;
+      }
+    });
+  });
+
+  sel.style.display = count ? 'block' : 'none';
+  document.getElementById('slot-none').style.display = count ? 'none' : 'block';
+  document.querySelector('#slot-footer .btn-primary').disabled = !count;
+  document.getElementById('slot-overlay').classList.add('open');
+}
+
+function closeSlotModal(e) {
+  if (e && e.target !== document.getElementById('slot-overlay')) return;
+  document.getElementById('slot-overlay').classList.remove('open');
+  _slotUid = null;
+}
+
+async function confirmSlot() {
+  const [day, meal] = document.getElementById('slot-slot').value.split('-');
+  await setPlan(parseInt(day), meal, _slotUid);
+  closeSlotModal();
+  showView('plan');
+}
+
+// ── Picker (choose a recipe for a known day/meal slot) ────────────────────────
+function openPicker(day, meal) {
+  pickerTarget = { day, meal };
   document.getElementById('picker-search').value = '';
   document.getElementById('picker-overlay').classList.add('open');
   renderPicker();
@@ -605,7 +675,6 @@ function closePicker(e) {
   if (e && e.target !== document.getElementById('picker-overlay')) return;
   document.getElementById('picker-overlay').classList.remove('open');
   pickerTarget = null;
-  pickerPreselect = null;
 }
 
 function renderPicker() {
@@ -620,13 +689,7 @@ function renderPicker() {
 }
 
 async function pickRecipe(uid) {
-  if (pickerTarget) {
-    await setPlan(pickerTarget.day, pickerTarget.meal, uid);
-  } else if (pickerPreselect !== null) {
-    // "Add to plan" from detail modal — user is picking which slot
-    // Just close and let them choose a slot; add as unpositioned
-    // For simplicity: ask which meal to add to by re-opening with day selection
-  }
+  if (pickerTarget) await setPlan(pickerTarget.day, pickerTarget.meal, uid);
   closePicker();
 }
 
