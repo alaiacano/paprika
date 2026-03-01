@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "paprika-tools"
+version = "0.1.0"
+description = "Tools to convert Paprika recipe exports to/from readable JSON"
+requires-python = ">=3.11"
+dependencies = [
+    "pyyaml>=6.0",
+]
+
+[project.scripts]
+paprika-decode = "paprika_tools.decode:main"
+paprika-encode = "paprika_tools.encode:main"
+paprika-slim = "paprika_tools.slim:main"
+paprika-fatten = "paprika_tools.fatten:main"
+paprika-diff = "paprika_tools.diff_server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/paprika_tools"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]

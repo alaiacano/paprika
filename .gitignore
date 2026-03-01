@@ -1,0 +1,20 @@
+# Recipe data (local only — may contain personal/private content)
+recipes/
+*.paprikarecipes
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+dist/
+build/
+
+# uv
+uv.lock
+
+# pytest
+.pytest_cache/
+
+# macOS
+.DS_Store
