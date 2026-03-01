@@ -278,7 +278,7 @@ select:focus,input[type=text]:focus{border-color:#c1121f}
     </div>
     <textarea id="shop-text" readonly></textarea>
     <div id="shop-footer" style="font-size:12px;color:#aaa;justify-content:flex-start">
-      Grouped by recipe · ready to paste into Notes
+      Paste into Notes → select all → Format → Checklist
     </div>
   </div>
 </div>
@@ -690,6 +690,8 @@ document.addEventListener('click', e => {
 });
 
 // ── Shopping List ─────────────────────────────────────────────────────────────
+let _shopHtml = '';
+
 async function openShopModal() {
   const entries = Object.values(planData);
   if (!entries.length) {
@@ -713,21 +715,27 @@ async function openShopModal() {
 
   const weekLabel = fmtWeekLabel(weekStart);
   let text = `Shopping List\n${weekLabel}\n${'─'.repeat(32)}\n`;
+  let html = `<h2>Shopping List</h2><p>${weekLabel}</p>`;
 
   details.forEach(r => {
     const meals = byUid[r.uid].meals
       .sort((a, b) => a.day - b.day)
       .map(m => `${DAYS[m.day]} ${m.meal_type}`)
       .join(', ');
+    const lines = (r.ingredients || '').split('\n').map(l => l.trim()).filter(Boolean);
+
+    // Plain text block
     text += `\n${r.name}\n(${meals})\n`;
-    if (r.ingredients) {
-      r.ingredients.split('\n').forEach(line => {
-        const l = line.trim();
-        if (l) text += `  ${l}\n`;
-      });
+    lines.forEach(l => { text += `  ${l}\n`; });
+
+    // HTML block — <ul><li> so Notes pastes as bullet list
+    html += `<h3>${esc(r.name)}</h3><p><em>${esc(meals)}</em></p>`;
+    if (lines.length) {
+      html += '<ul>' + lines.map(l => `<li>${esc(l)}</li>`).join('') + '</ul>';
     }
   });
 
+  _shopHtml = html;
   document.getElementById('shop-text').value = text.trim();
 }
 
@@ -738,7 +746,17 @@ function closeShopModal(e) {
 
 async function copyShoppingList() {
   const text = document.getElementById('shop-text').value;
-  await navigator.clipboard.writeText(text);
+  try {
+    // Copy as both HTML and plain text so Notes gets a bullet list on paste
+    await navigator.clipboard.write([
+      new ClipboardItem({
+        'text/html':  new Blob([_shopHtml], { type: 'text/html' }),
+        'text/plain': new Blob([text],      { type: 'text/plain' }),
+      })
+    ]);
+  } catch {
+    await navigator.clipboard.writeText(text);
+  }
   const btn = document.getElementById('shop-copy-btn');
   btn.textContent = 'Copied!';
   btn.classList.add('copied');
