@@ -137,7 +137,7 @@ select:focus,input[type=text]:focus{border-color:#c1121f}
 /* ── Shopping List Modal ── */
 #shop-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:300;display:none;align-items:center;justify-content:center;padding:20px}
 #shop-overlay.open{display:flex}
-#shop-modal{background:#fff;border-radius:12px;width:520px;max-height:82vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+#shop-modal{background:#fff;border-radius:12px;width:560px;height:90vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.3)}
 #shop-header{padding:14px 20px;border-bottom:1px solid #eee;display:flex;align-items:center;gap:10px}
 #shop-header h3{font-size:15px;font-weight:600;flex:1}
 #shop-text{flex:1;resize:none;border:none;outline:none;padding:16px 20px;font-family:"SF Mono",ui-monospace,monospace;font-size:13px;line-height:1.6;color:#222;overflow-y:auto;background:#fafafa}
@@ -776,30 +776,30 @@ async function openShopModal() {
     Object.keys(byUid).map(uid => api(`/api/recipes/${uid}`))
   );
 
-  const weekLabel = fmtWeekLabel(weekStart);
-  let text = `Shopping List\n${weekLabel}\n${'─'.repeat(32)}\n`;
-  let html = `<h2>Shopping List</h2><p>${weekLabel}</p>`;
-
+  // Collect every ingredient line from every recipe, skip section headers
+  const isHeader = l => l.endsWith(':') || /^#+\s/.test(l) || /^\*{1,2}[^*]+\*{1,2}:?\s*$/.test(l);
+  const seen = new Set();
+  const allLines = [];
   details.forEach(r => {
-    const meals = byUid[r.uid].meals
-      .sort((a, b) => a.day - b.day)
-      .map(m => `${DAYS[m.day]} ${m.meal_type}`)
-      .join(', ');
-    const lines = (r.ingredients || '').split('\n').map(l => l.trim()).filter(Boolean);
-
-    // Plain text block
-    text += `\n${r.name}\n(${meals})\n`;
-    lines.forEach(l => { text += `  ${l}\n`; });
-
-    // HTML block — <ul><li> so Notes pastes as bullet list
-    html += `<h3>${esc(r.name)}</h3><p><em>${esc(meals)}</em></p>`;
-    if (lines.length) {
-      html += '<ul>' + lines.map(l => `<li>${esc(l)}</li>`).join('') + '</ul>';
-    }
+    (r.ingredients || '').split('\n').forEach(raw => {
+      const l = raw.trim().replace(/^[-*•]\s+/, ''); // strip leading bullets
+      if (!l || isHeader(l)) return;
+      if (!seen.has(l.toLowerCase())) { seen.add(l.toLowerCase()); allLines.push(l); }
+    });
   });
 
+  // Sort alphabetically so same-ingredient lines land together
+  allLines.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+
+  const weekLabel = fmtWeekLabel(weekStart);
+  const text = `# Shopping List\n${weekLabel}\n\n`
+    + allLines.map(l => `- [ ] ${l}`).join('\n');
+  const html = `<h2>Shopping List</h2><p>${weekLabel}</p><ul>`
+    + allLines.map(l => `<li>${esc(l)}</li>`).join('')
+    + '</ul>';
+
   _shopHtml = html;
-  document.getElementById('shop-text').value = text.trim();
+  document.getElementById('shop-text').value = text;
 }
 
 function closeShopModal(e) {
