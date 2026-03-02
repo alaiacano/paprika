@@ -1,5 +1,6 @@
 # Recipe data (local only — may contain personal/private content)
 recipes/
+paprika_export/
 *.paprikarecipes
 
 # Python

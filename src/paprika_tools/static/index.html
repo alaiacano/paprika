@@ -14,6 +14,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
 .nav-btn{background:none;border:none;color:rgba(255,255,255,.75);font-size:14px;font-weight:500;padding:13px 16px;cursor:pointer;border-bottom:3px solid transparent;transition:.15s}
 .nav-btn:hover{color:#fff}
 .nav-btn.active{color:#fff;border-bottom-color:#fff}
+#export-btn.done{color:#4ade80}
+#export-btn.err{color:#f87171}
 
 /* ── Views ── */
 #app{flex:1;overflow:hidden;display:flex;flex-direction:column}
@@ -134,6 +136,18 @@ select:focus,input[type=text]:focus{border-color:#c1121f}
 #modal-close-row{padding:12px 24px;border-top:1px solid #f0f0f0;display:flex;justify-content:flex-end;gap:8px;flex-shrink:0}
 .btn-secondary{background:#f5f5f5;border:none;border-radius:6px;padding:8px 16px;font-size:13px;font-weight:500;cursor:pointer;color:#444}
 .btn-secondary:hover{background:#eee}
+.edit-label{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#999;display:flex;flex-direction:column;gap:5px}
+.edit-field{width:100%;padding:7px 10px;border:1px solid #ddd;border-radius:6px;font-size:13px;outline:none;font-family:inherit;resize:vertical;line-height:1.5;color:#1d1d1d}
+.edit-field:focus{border-color:#c1121f}
+.diff-wrap{display:grid;grid-template-columns:1fr 1fr;border:1px solid #e8e0da;border-radius:8px;overflow:hidden}
+.diff-col{display:flex;flex-direction:column;overflow:hidden}
+.diff-col+.diff-col{border-left:1px solid #e8e0da}
+.diff-col-header{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:7px 12px;border-bottom:1px solid #e8e0da}
+.diff-before .diff-col-header{background:#fef2f2;color:#991b1b}
+.diff-after .diff-col-header{background:#f0fdf4;color:#166534}
+.diff-col-body{overflow-y:auto;max-height:300px;padding:12px;font-size:13px}
+.diff-after .diff-col-body{background:#f9fefb}
+.diff-actions{display:flex;gap:8px;margin-top:8px;justify-content:flex-end}
 
 /* ── Shopping List Modal ── */
 #shop-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:300;display:none;align-items:center;justify-content:center;padding:20px}
@@ -180,6 +194,8 @@ select:focus,input[type=text]:focus{border-color:#c1121f}
   <button class="nav-btn active" onclick="showView('browse')">Browse</button>
   <button class="nav-btn" onclick="showView('plan')">Plan</button>
   <button class="nav-btn" onclick="showView('history')">History</button>
+  <span style="flex:1"></span>
+  <button id="export-btn" class="nav-btn" onclick="exportRecipes()" title="Write current DB state back to recipes.json">↓ Export</button>
 </div>
 
 <div id="app">
@@ -282,6 +298,9 @@ select:focus,input[type=text]:focus{border-color:#c1121f}
     </div>
     <div id="modal-close-row">
       <button class="btn-secondary" onclick="closeModal()">Close</button>
+      <button class="btn-secondary" id="modal-edit-btn" onclick="toggleEdit()">Edit</button>
+      <button class="btn-primary" id="modal-save-btn" style="display:none" onclick="saveRecipe()">Save</button>
+      <span style="flex:1"></span>
       <button class="btn-primary" id="modal-add-plan-btn">Add to plan…</button>
     </div>
   </div>
@@ -343,6 +362,8 @@ let pickerTarget = null;     // {day, meal} — set when opening picker from a g
 let selectedLogUid = null;
 let logRecipes = [];         // for dropdown search
 let currentModalUid = null;
+let currentRecipe = null;
+let _editMode = false;
 
 const DAYS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 const MEALS = ['breakfast','lunch','dinner'];
@@ -514,14 +535,25 @@ function renderBrowse(recipes) {
 // ── Recipe Modal ─────────────────────────────────────────────────────────────
 async function openModal(uid) {
   currentModalUid = uid;
+  _editMode = false;
   const r = await api(`/api/recipes/${uid}`);
+  currentRecipe = r;
+
   const photo = thumbUrl(r.photo);
   const img = document.getElementById('modal-photo');
   if (photo) { img.src = photo; img.style.display = 'block'; }
   else img.style.display = 'none';
 
-  document.getElementById('modal-title').textContent = r.name;
-  document.getElementById('modal-badges').innerHTML = [
+  renderModalBody(r);
+  document.getElementById('modal-edit-btn').textContent = 'Edit';
+  document.getElementById('modal-save-btn').style.display = 'none';
+  document.getElementById('modal-add-plan-btn').onclick = () => { closeModal(); openSlotModal(uid, r.name); };
+  document.getElementById('modal-overlay').classList.add('open');
+}
+
+function renderModalBody(r) {
+  const uid = r.uid;
+  const badges = [
     r.cuisine ? `<span class="badge badge-cuisine">${esc(r.cuisine)}</span>` : '',
     r.course  ? `<span class="badge badge-course">${esc(r.course)}</span>`  : '',
     r.effort  ? `<span class="badge badge-effort-${r.effort}">${esc(r.effort)}</span>` : '',
@@ -531,24 +563,126 @@ async function openModal(uid) {
     ...(r.meal_types||[]).map(m => `<span class="badge badge-meal">${esc(m)}</span>`),
   ].join('');
 
-  document.getElementById('modal-key-ings').innerHTML = r.key_ingredients?.length
-    ? `<strong>Key ingredients:</strong> ${r.key_ingredients.map(esc).join(', ')}` : '';
+  const sec = (label, text) => text
+    ? `<div class="modal-section"><h4>${label}</h4><div class="modal-prose">${md(text)}</div></div>` : '';
 
-  function section(id, label, text) {
-    const el = document.getElementById(id);
-    el.innerHTML = text ? `<h4>${label}</h4><div class="modal-prose">${md(text)}</div>` : '';
+  const ingSection = r.ingredients ? `
+    <div class="modal-section">
+      <h4>Ingredients</h4>
+      <div id="ingredients-prose" class="modal-prose">${md(r.ingredients)}</div>
+    </div>` : '';
+
+  document.getElementById('modal-body').innerHTML = `
+    <div id="modal-title" style="font-size:22px;font-weight:700;margin-bottom:6px">${esc(r.name)}</div>
+    <div id="modal-badges" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px">${badges}</div>
+    <div id="modal-key-ings" style="font-size:13px;color:#666;margin-bottom:16px">${r.key_ingredients?.length
+      ? `<strong style="color:#333">Key ingredients:</strong> ${r.key_ingredients.map(esc).join(', ')}` : ''}</div>
+    ${ingSection}
+    ${sec('Directions', r.directions)}
+    ${sec('Notes', r.notes)}`;
+}
+
+function toggleEdit() {
+  if (_editMode) {
+    _editMode = false;
+    document.getElementById('modal').style.maxWidth = '';
+    renderModalBody(currentRecipe);
+    document.getElementById('modal-edit-btn').textContent = 'Edit';
+    document.getElementById('modal-save-btn').style.display = 'none';
+  } else {
+    _editMode = true;
+    enterEditMode();
   }
-  section('modal-ingredients', 'Ingredients', r.ingredients);
-  section('modal-directions', 'Directions', r.directions);
-  section('modal-notes-sec', 'Notes', r.notes);
+}
 
-  document.getElementById('modal-add-plan-btn').onclick = () => { closeModal(); openSlotModal(uid, r.name); };
-  document.getElementById('modal-overlay').classList.add('open');
+function enterEditMode() {
+  document.getElementById('modal').style.maxWidth = '95vw';
+  const r = currentRecipe;
+  const field = (id, label, tag, extra='', val='') => `
+    <label class="edit-label">${label}
+      <${tag} class="edit-field" id="${id}"${extra}>${tag === 'textarea' ? esc(val) : ''}</${tag}>
+    </label>`;
+  document.getElementById('modal-body').innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:14px;padding-bottom:8px">
+      ${field('edit-name',        'Name',        'input',    ` type="text" value="${esc(r.name||'')}"`)  }
+      ${field('edit-servings',    'Servings',    'input',    ` type="text" value="${esc(r.servings||'')}"`) }
+      ${field('edit-description', 'Description', 'textarea', ' rows="3"',  r.description||'')}
+      <div class="edit-label">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <span>Ingredients</span>
+          <button id="optimize-ing-btn" class="btn-secondary" style="font-size:12px;padding:3px 10px"
+                  onclick="optimizeIngredients()">✨ Optimize</button>
+        </div>
+        <div id="ingredients-field-wrap">
+          <textarea class="edit-field" id="edit-ingredients" rows="12">${esc(r.ingredients||'')}</textarea>
+        </div>
+      </div>
+      <div class="edit-label">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <span>Directions</span>
+          <button id="optimize-dir-btn" class="btn-secondary" style="font-size:12px;padding:3px 10px"
+                  onclick="optimizeDirections()">✨ Optimize</button>
+        </div>
+        <div id="directions-field-wrap">
+          <textarea class="edit-field" id="edit-directions" rows="12">${esc(r.directions||'')}</textarea>
+        </div>
+      </div>
+      ${field('edit-notes',       'Notes',       'textarea', ' rows="6"',  r.notes||'')}
+    </div>`;
+  document.getElementById('modal-edit-btn').textContent = 'Cancel';
+  document.getElementById('modal-save-btn').style.display = '';
+}
+
+async function saveRecipe() {
+  if (!document.getElementById('edit-ingredients')) {
+    alert('Please accept or reject the optimized ingredients first.');
+    return;
+  }
+  if (!document.getElementById('edit-directions')) {
+    alert('Please accept or reject the optimized directions first.');
+    return;
+  }
+  const get = id => document.getElementById(id)?.value ?? '';
+  const update = {
+    name:        get('edit-name'),
+    servings:    get('edit-servings'),
+    description: get('edit-description'),
+    ingredients: get('edit-ingredients'),
+    directions:  get('edit-directions'),
+    notes:       get('edit-notes'),
+  };
+  const btn = document.getElementById('modal-save-btn');
+  btn.textContent = 'Saving…'; btn.disabled = true;
+  try {
+    await api(`/api/recipes/${currentModalUid}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(update),
+    });
+    Object.assign(currentRecipe, update);
+    _editMode = false;
+    document.getElementById('modal').style.maxWidth = '';
+    renderModalBody(currentRecipe);
+    document.getElementById('modal-edit-btn').textContent = 'Edit';
+    document.getElementById('modal-save-btn').style.display = 'none';
+    btn.disabled = false;
+    // Keep allRecipes name in sync so browse grid reflects any rename
+    const idx = allRecipes.findIndex(r => r.uid === currentModalUid);
+    if (idx >= 0 && allRecipes[idx].name !== update.name) {
+      allRecipes[idx].name = update.name;
+      if (currentView === 'browse') loadBrowse();
+    }
+  } catch {
+    btn.textContent = 'Save'; btn.disabled = false;
+    alert('Save failed — check the server.');
+  }
 }
 
 function closeModal(e) {
   if (e && e.target !== document.getElementById('modal-overlay')) return;
   document.getElementById('modal-overlay').classList.remove('open');
+  document.getElementById('modal').style.maxWidth = '';
+  _editMode = false;
 }
 
 // ── Plan ─────────────────────────────────────────────────────────────────────
@@ -768,6 +902,12 @@ document.addEventListener('click', e => {
     document.getElementById('recipe-dropdown').style.display = 'none';
 });
 
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (document.getElementById('modal-overlay').classList.contains('open')) closeModal();
+  }
+});
+
 // ── Shopping List ─────────────────────────────────────────────────────────────
 let _shopHtml = '';
 
@@ -840,6 +980,162 @@ async function copyShoppingList() {
   btn.textContent = 'Copied!';
   btn.classList.add('copied');
   setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 2000);
+}
+
+// ── Ingredients optimizer ─────────────────────────────────────────────────────
+let _ingOriginal = '';
+let _ingOptimized = '';
+
+async function optimizeIngredients() {
+  const btn = document.getElementById('optimize-ing-btn');
+  const ta = document.getElementById('edit-ingredients');
+  _ingOriginal = ta.value;
+  btn.textContent = '⏳ Optimizing…'; btn.disabled = true;
+  try {
+    const r = await api(`/api/recipes/${currentModalUid}/optimize-ingredients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ingredients: _ingOriginal }),
+    });
+    _ingOptimized = r.optimized;
+    showIngredientsDiff();
+  } catch {
+    btn.textContent = '✨ Optimize'; btn.disabled = false;
+    alert('Optimization failed — check the server.');
+  }
+}
+
+function showIngredientsDiff() {
+  document.getElementById('ingredients-field-wrap').innerHTML = `
+    <div class="diff-wrap">
+      <div class="diff-col diff-before">
+        <div class="diff-col-header">Before</div>
+        <div class="diff-col-body modal-prose">${md(_ingOriginal)}</div>
+      </div>
+      <div class="diff-col diff-after">
+        <div class="diff-col-header">After</div>
+        <div class="diff-col-body modal-prose">${md(_ingOptimized)}</div>
+      </div>
+    </div>
+    <div class="diff-actions">
+      <button class="btn-secondary" onclick="resolveIngredients(false)">✗ Keep original</button>
+      <button class="btn-primary"   onclick="resolveIngredients(true)">✓ Use optimized</button>
+    </div>`;
+}
+
+function resolveIngredients(useOptimized) {
+  const value = useOptimized ? _ingOptimized : _ingOriginal;
+  document.getElementById('ingredients-field-wrap').innerHTML =
+    `<textarea class="edit-field" id="edit-ingredients" rows="12">${esc(value)}</textarea>`;
+  document.getElementById('optimize-ing-btn').disabled = false;
+  document.getElementById('optimize-ing-btn').textContent = '✨ Optimize';
+}
+
+// ── Directions optimizer ──────────────────────────────────────────────────────
+let _dirOriginal = '';
+let _dirOptimized = '';
+
+async function optimizeDirections() {
+  const btn = document.getElementById('optimize-dir-btn');
+  const ta = document.getElementById('edit-directions');
+  _dirOriginal = ta.value;
+  btn.textContent = '⏳ Optimizing…'; btn.disabled = true;
+  try {
+    const r = await api(`/api/recipes/${currentModalUid}/optimize-directions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ directions: _dirOriginal }),
+    });
+    _dirOptimized = r.optimized;
+    showDirectionsDiff();
+  } catch {
+    btn.textContent = '✨ Optimize'; btn.disabled = false;
+    alert('Optimization failed — check the server.');
+  }
+}
+
+function showDirectionsDiff() {
+  document.getElementById('directions-field-wrap').innerHTML = `
+    <div class="diff-wrap">
+      <div class="diff-col diff-before">
+        <div class="diff-col-header">Before</div>
+        <div class="diff-col-body modal-prose">${md(_dirOriginal)}</div>
+      </div>
+      <div class="diff-col diff-after">
+        <div class="diff-col-header">After</div>
+        <div class="diff-col-body modal-prose">${md(_dirOptimized)}</div>
+      </div>
+    </div>
+    <div class="diff-actions">
+      <button class="btn-secondary" onclick="resolveDirections(false)">✗ Keep original</button>
+      <button class="btn-primary"   onclick="resolveDirections(true)">✓ Use optimized</button>
+    </div>`;
+}
+
+function resolveDirections(useOptimized) {
+  const value = useOptimized ? _dirOptimized : _dirOriginal;
+  document.getElementById('directions-field-wrap').innerHTML =
+    `<textarea class="edit-field" id="edit-directions" rows="12">${esc(value)}</textarea>`;
+  document.getElementById('optimize-dir-btn').disabled = false;
+  document.getElementById('optimize-dir-btn').textContent = '✨ Optimize';
+}
+
+// ── Export ────────────────────────────────────────────────────────────────────
+async function exportRecipes() {
+  const btn = document.getElementById('export-btn');
+  btn.textContent = '↓ Exporting…';
+  try {
+    const resp = await fetch('/api/export', { method: 'POST' });
+    if (!resp.ok) throw new Error(resp.status);
+    const blob = await resp.blob();
+
+    if (window.showSaveFilePicker) {
+      let handle;
+      try {
+        handle = await window.showSaveFilePicker({
+          suggestedName: 'recipes.json',
+          types: [{ description: 'JSON file', accept: { 'application/json': ['.json'] } }],
+        });
+      } catch (err) {
+        if (err.name === 'AbortError') { btn.textContent = '↓ Export'; return; }
+        throw err;
+      }
+      const writable = await handle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+    } else {
+      // Fallback: trigger browser download
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'recipes.json'; a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    btn.textContent = '✓ Exported';
+    btn.classList.add('done');
+    setTimeout(() => { btn.textContent = '↓ Export'; btn.classList.remove('done'); }, 3000);
+  } catch {
+    btn.textContent = '✗ Error';
+    btn.classList.add('err');
+    setTimeout(() => { btn.textContent = '↓ Export'; btn.classList.remove('err'); }, 3000);
+  }
+}
+
+// ── Ingredient cleanup ────────────────────────────────────────────────────────
+async function cleanupIngredients(uid) {
+  const btn = document.getElementById('cleanup-btn');
+  btn.textContent = '⏳ Cleaning…';
+  btn.disabled = true;
+  try {
+    const r = await api(`/api/recipes/${uid}/cleanup`, { method: 'POST' });
+    if (currentRecipe) currentRecipe.ingredients = r.ingredients;
+    document.getElementById('ingredients-prose').innerHTML = md(r.ingredients);
+    btn.textContent = '✓ Done';
+    setTimeout(() => { btn.textContent = '✨ Clean up'; btn.disabled = false; }, 2000);
+  } catch {
+    btn.textContent = '✗ Error';
+    setTimeout(() => { btn.textContent = '✨ Clean up'; btn.disabled = false; }, 2000);
+  }
 }
 
 // ── Boot ─────────────────────────────────────────────────────────────────────

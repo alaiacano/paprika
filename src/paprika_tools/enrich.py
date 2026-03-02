@@ -31,7 +31,7 @@ output ONLY a valid JSON object with exactly these fields:
                                //      French, Mediterranean, Middle Eastern, Greek, Korean, Vietnamese, other
                                // use null if unclear
   "key_ingredients": [...],    // 3-6 normalized ingredient names, no quantities or prep notes;
-                               // exclude staples (salt, pepper, water, olive oil) unless truly defining;
+                               // exclude staples (salt, pepper, water, olive oil, onion, garlic, etc) unless truly defining;
                                // normalize: "cherry tomatoes" -> "tomatoes", "all-purpose flour" -> "flour"
   "proteins": [...],           // normalized protein sources e.g. ["chicken","tofu","lentils"], or []
   "flavor_profile": {
@@ -121,7 +121,10 @@ async def _run(
             available = [m["name"] for m in r.json().get("models", [])]
             # model names may include tag e.g. "llama3.2:latest"
             if not any(m == model or m.startswith(model + ":") for m in available):
-                print(f"Warning: model '{model}' not found in Ollama. Available: {available}", file=sys.stderr)
+                print(
+                    f"Warning: model '{model}' not found in Ollama. Available: {available}",
+                    file=sys.stderr,
+                )
                 print(f"Run: ollama pull {model}", file=sys.stderr)
         except Exception as exc:
             print(f"Error: cannot reach Ollama at {ollama_url}: {exc}", file=sys.stderr)
@@ -138,7 +141,9 @@ async def _run(
                 done += 1
                 if done % 20 == 0 or done == len(todo):
                     enriched_path.write_text(
-                        json.dumps(list(results.values()), indent=2, ensure_ascii=False),
+                        json.dumps(
+                            list(results.values()), indent=2, ensure_ascii=False
+                        ),
                         encoding="utf-8",
                     )
                     print(f"  {done}/{len(todo)} done  ({len(results)} total saved)")
@@ -156,17 +161,35 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Enrich recipes with LLM-extracted metadata (meal type, cuisine, etc.)."
     )
-    parser.add_argument("decoded_dir", help="Decoded recipe directory (contains recipes.json)")
-    parser.add_argument("--model", default="llama3.2", help="Ollama model name (default: llama3.2)")
-    parser.add_argument("--url", default="http://localhost:11434", help="Ollama base URL (default: http://localhost:11434)")
-    parser.add_argument("--concurrency", type=int, default=4, help="Parallel requests (default: 4)")
+    parser.add_argument(
+        "decoded_dir", help="Decoded recipe directory (contains recipes.json)"
+    )
+    parser.add_argument(
+        "--model", default="llama3.2", help="Ollama model name (default: llama3.2)"
+    )
+    parser.add_argument(
+        "--url",
+        default="http://localhost:11434",
+        help="Ollama base URL (default: http://localhost:11434)",
+    )
+    parser.add_argument(
+        "--concurrency", type=int, default=4, help="Parallel requests (default: 4)"
+    )
     args = parser.parse_args()
 
     decoded = Path(args.decoded_dir)
     if not (decoded / "recipes.json").exists():
         parser.error(f"recipes.json not found in {decoded}")
 
-    asyncio.run(_run(decoded / "recipes.json", decoded / "enriched.json", args.concurrency, args.model, args.url))
+    asyncio.run(
+        _run(
+            decoded / "recipes.json",
+            decoded / "enriched.json",
+            args.concurrency,
+            args.model,
+            args.url,
+        )
+    )
 
 
 if __name__ == "__main__":

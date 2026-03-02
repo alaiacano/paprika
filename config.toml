@@ -1,0 +1,6 @@
+[ollama]
+url   = "http://localhost:11434"
+model = "qwen2.5:7b"
+
+[serve]
+port = 5000
