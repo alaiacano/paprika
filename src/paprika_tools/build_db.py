@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS recipes (
     notes           TEXT,
     servings        TEXT,
     source_url      TEXT,
-    photo_filename  TEXT
+    photo_filename  TEXT,
+    rating          INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS recipe_meta (
@@ -92,6 +93,11 @@ def build_db(decoded_dir: Path, db_path: Path) -> None:
 
     con = sqlite3.connect(db_path)
     con.executescript(SCHEMA)
+    # Migrate existing DBs that predate the rating column
+    try:
+        con.execute("ALTER TABLE recipes ADD COLUMN rating INTEGER DEFAULT 0")
+    except Exception:
+        pass
 
     for recipe in recipes:
         uid = recipe["uid"]
@@ -100,8 +106,8 @@ def build_db(decoded_dir: Path, db_path: Path) -> None:
         con.execute(
             """INSERT OR REPLACE INTO recipes
                (uid, name, description, ingredients, directions, notes,
-                servings, source_url, photo_filename)
-               VALUES (?,?,?,?,?,?,?,?,?)""",
+                servings, source_url, photo_filename, rating)
+               VALUES (?,?,?,?,?,?,?,?,?,?)""",
             (
                 uid,
                 recipe.get("name", ""),
@@ -112,6 +118,7 @@ def build_db(decoded_dir: Path, db_path: Path) -> None:
                 recipe.get("servings", ""),
                 recipe.get("source_url", ""),
                 recipe.get("photo") or f"{uid}.jpg",
+                recipe.get("rating") or 0,
             ),
         )
 

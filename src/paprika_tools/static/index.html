@@ -48,6 +48,7 @@ select:focus,input[type=text]:focus{border-color:#c1121f}
 .badge-effort-medium{background:#fef9c3;color:#854d0e}
 .badge-effort-hard{background:#fee2e2;color:#991b1b}
 .badge-meal{background:#f3e8ff;color:#6b21a8}
+.stars{font-size:12px;letter-spacing:-.5px;color:#f59e0b}
 .empty-state{text-align:center;color:#aaa;padding:60px 20px;font-size:15px;grid-column:1/-1}
 
 /* ── Planner ── */
@@ -203,6 +204,12 @@ select:focus,input[type=text]:focus{border-color:#c1121f}
       <label><input type="checkbox" value="easy"   onchange="loadBrowse()"> Easy</label>
       <label><input type="checkbox" value="medium" onchange="loadBrowse()"> Medium</label>
       <label><input type="checkbox" value="hard"   onchange="loadBrowse()"> Hard</label>
+    </div>
+
+    <h3>Rating</h3>
+    <div class="filter-group">
+      <label><input type="checkbox" id="filter-favorites" onchange="loadBrowse()"> ⭐⭐⭐⭐⭐ only</label>
+      <label><input type="checkbox" id="filter-4star"     onchange="loadBrowse()"> ⭐⭐⭐⭐+ </label>
     </div>
 
     <div id="recipe-count"></div>
@@ -414,6 +421,11 @@ function thumbUrl(photo) {
   return `/photos/${photo}`;
 }
 
+function stars(n) {
+  if (!n) return '';
+  return `<span class="stars">${'★'.repeat(n)}${'☆'.repeat(5-n)}</span>`;
+}
+
 function cardPhoto(photo, size=200) {
   const url = thumbUrl(photo);
   if (url) return `<img class="card-photo" src="${url}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
@@ -469,6 +481,8 @@ async function loadBrowse() {
   const efforts = [...document.querySelectorAll('#filters input[value=easy],#filters input[value=medium],#filters input[value=hard]')]
     .filter(c => c.checked).map(c => c.value);
   if (efforts.length === 1) params.set('effort', efforts[0]);
+  if (document.getElementById('filter-favorites').checked) params.set('min_rating', 5);
+  else if (document.getElementById('filter-4star').checked)  params.set('min_rating', 4);
 
   const recipes = await api('/api/recipes?' + params);
   renderBrowse(recipes);
@@ -491,6 +505,7 @@ function renderBrowse(recipes) {
           ${r.course  ? `<span class="badge badge-course">${esc(r.course)}</span>` : ''}
           ${r.effort  ? `<span class="badge badge-effort-${r.effort}">${esc(r.effort)}</span>` : ''}
           ${(r.meal_types||[]).map(m=>`<span class="badge badge-meal">${esc(m)}</span>`).join('')}
+          ${stars(r.rating)}
         </div>
       </div>
     </div>`).join('');
@@ -512,6 +527,7 @@ async function openModal(uid) {
     r.effort  ? `<span class="badge badge-effort-${r.effort}">${esc(r.effort)}</span>` : '',
     r.total_time_min ? `<span class="badge" style="background:#f3f4f6;color:#374151">⏱ ${r.total_time_min} min</span>` : '',
     r.servings ? `<span class="badge" style="background:#f3f4f6;color:#374151">🍽 ${esc(r.servings)}</span>` : '',
+    r.rating   ? stars(r.rating) : '',
     ...(r.meal_types||[]).map(m => `<span class="badge badge-meal">${esc(m)}</span>`),
   ].join('');
 

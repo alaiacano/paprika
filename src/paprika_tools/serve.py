@@ -81,12 +81,11 @@ def list_recipes(
     effort: Optional[str] = None,
     q: Optional[str] = None,
     ingredient: Optional[str] = None,
+    min_rating: Optional[int] = None,
 ):
     sql = """
         SELECT DISTINCT r.uid, r.name, rm.course, rm.cuisine, rm.meal_types,
-               rm.total_time_min, rm.effort, r.photo_filename,
-               rm.flavor_spicy, rm.flavor_rich, rm.flavor_fresh,
-               rm.flavor_sweet, rm.flavor_savory
+               rm.total_time_min, rm.effort, r.photo_filename, r.rating
         FROM recipes r
         LEFT JOIN recipe_meta rm ON r.uid = rm.uid
     """
@@ -111,6 +110,9 @@ def list_recipes(
     if q:
         where.append("r.name LIKE ?")
         params.append(f"%{q}%")
+    if min_rating:
+        where.append("r.rating >= ?")
+        params.append(min_rating)
 
     if joins:
         sql += " " + " ".join(joins)
@@ -131,6 +133,7 @@ def list_recipes(
             "total_time_min": r["total_time_min"],
             "effort": r["effort"],
             "photo": r["photo_filename"],
+            "rating": r["rating"] or 0,
         }
         for r in rows
     ]
@@ -142,7 +145,7 @@ def get_recipe(uid: str):
         row = con.execute(
             """
             SELECT r.uid, r.name, r.description, r.ingredients, r.directions, r.notes,
-                   r.servings, r.source_url, r.photo_filename,
+                   r.servings, r.source_url, r.photo_filename, r.rating,
                    rm.course, rm.cuisine, rm.meal_types,
                    rm.flavor_spicy, rm.flavor_rich, rm.flavor_fresh,
                    rm.flavor_sweet, rm.flavor_savory,
@@ -187,6 +190,7 @@ def get_recipe(uid: str):
         "key_ingredients": row["key_ingredients"].split(",") if row["key_ingredients"] else [],
         "proteins": row["proteins"].split(",") if row["proteins"] else [],
         "categories": row["categories"].split(",") if row["categories"] else [],
+        "rating": row["rating"] or 0,
     }
 
 
